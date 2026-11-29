@@ -1,0 +1,116 @@
+Subject: [PATCH] Broker OneKVM state file writes
+
+Scope the OneKVM userdata lease to atomically storing the running daemon's state. Keep failed writes out of the in-memory cache so they can be retried.
+
+Upstream-Status: Inappropriate [OneKVM integration]
+
+--- a/ipn/store/stores.go
++++ b/ipn/store/stores.go
+@@ -174,7 +174,9 @@
+ 		if os.IsNotExist(err) {
+ 			// Write out an initial file, to verify that we can write
+ 			// to the path.
+-			if err = atomicfile.WriteFile(path, []byte("{}"), 0600); err != nil {
++			if err = withUserdataWrite(path, func() error {
++				return atomicfile.WriteFile(path, []byte("{}"), 0600)
++			}); err != nil {
+ 				return nil, err
+ 			}
+ 			return &FileStore{
+@@ -214,16 +216,23 @@
+ 	if bytes.Equal(s.cache[id], bs) {
+ 		return nil
+ 	}
++	next := maps.Clone(s.cache)
+ 	if bs == nil {
+-		delete(s.cache, id)
++		delete(next, id)
+ 	} else {
+-		s.cache[id] = bytes.Clone(bs)
+-	}
+-	bs, err := json.MarshalIndent(s.cache, "", "  ")
++		next[id] = bytes.Clone(bs)
++	}
++	encoded, err := json.MarshalIndent(next, "", "  ")
+ 	if err != nil {
+ 		return err
+ 	}
+-	return atomicfile.WriteFile(s.path, bs, 0600)
++	return withUserdataWrite(s.path, func() error {
++		if err := atomicfile.WriteFile(s.path, encoded, 0600); err != nil {
++			return err
++		}
++		s.cache = next
++		return nil
++	})
+ }
+ 
+ func (s *FileStore) All() iter.Seq2[ipn.StateKey, []byte] {
+--- /dev/null
++++ b/ipn/store/onekvm_userdata.go
+@@ -0,0 +1,65 @@
++// Copyright (c) Tailscale Inc & contributors
++// SPDX-License-Identifier: BSD-3-Clause
++
++package store
++
++import (
++	"bufio"
++	"errors"
++	"fmt"
++	"net"
++	"os"
++	"path/filepath"
++	"runtime"
++	"time"
++)
++
++const oneKVMWriteSocket = "/run/onekvm/extension-userdata-write.sock"
++
++func withUserdataWrite(path string, save func() error) error {
++	root := os.Getenv("ONEKVM_EXTENSION_DATA")
++	if runtime.GOOS != "linux" || os.Getenv("ONEKVM_EXTENSION_ID") != "tailscale" ||
++		!filepath.IsAbs(root) || path != filepath.Join(root, "tailscaled", "tailscaled.state") {
++		return save()
++	}
++
++	dialer := net.Dialer{Timeout: 15 * time.Second}
++	conn, err := dialer.Dial("unix", oneKVMWriteSocket)
++	if err != nil {
++		return fmt.Errorf("connect to userdata write broker: %w", err)
++	}
++	defer conn.Close()
++
++	reader := bufio.NewReaderSize(conn, 128)
++	acknowledge := func() error {
++		line, err := reader.ReadSlice('\n')
++		if err != nil {
++			return err
++		}
++		if string(line) != "ok\n" {
++			return fmt.Errorf("host replied %q", line)
++		}
++		return nil
++	}
++	if err := conn.SetDeadline(time.Now().Add(15 * time.Second)); err != nil {
++		return err
++	}
++	if _, err := conn.Write([]byte{'W'}); err != nil {
++		return fmt.Errorf("request userdata write: %w", err)
++	}
++	if err := acknowledge(); err != nil {
++		return fmt.Errorf("grant userdata write: %w", err)
++	}
++
++	saveErr := save()
++	if err := conn.(*net.UnixConn).CloseWrite(); err != nil {
++		return errors.Join(saveErr, fmt.Errorf("release userdata write: %w", err))
++	}
++	if err := conn.SetReadDeadline(time.Now().Add(15 * time.Second)); err != nil {
++		return errors.Join(saveErr, err)
++	}
++	if err := acknowledge(); err != nil {
++		return errors.Join(saveErr, fmt.Errorf("finish userdata write: %w", err))
++	}
++	return saveErr
++}
