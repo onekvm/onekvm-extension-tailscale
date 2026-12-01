@@ -93,6 +93,7 @@ def test(binary, provider):
     with tempfile.TemporaryDirectory(prefix='onekvm-auth-service-') as tmp:
         root=Path(tmp); data=root/'data';config=root/'config';sockets=root/'sockets'
         for p in [data,config,sockets]:p.mkdir()
+        authorization = data if provider == "netbird" else sockets
         settings={'setup_key':'','hostname':'onekvm','management_url':'','wireguard_port':0} if provider=='netbird' else {'auth_key':'','control_url':'','accept_routes':False,'shields_up':False,'port':0}
         (config/'config.json').write_text(json.dumps(settings))
         (data/'fixture-state').write_text(json.dumps({'status':'Disconnected'} if provider=='netbird' else {'BackendState':'NeedsLogin'}))
@@ -112,7 +113,7 @@ def test(binary, provider):
                 until(lambda:(data/'requests').exists() and 'stream' in (data/'requests').read_text(),'initial status subscription')
                 missing=subprocess.run([str(binary),'connect-key'],env=env,text=True,capture_output=True)
                 assert missing.returncode!=0 and 'key is required' in missing.stderr
-                assert not (data/'oauth-wanted').exists(),'empty key created an authorization request'
+                assert not (authorization/'oauth-wanted').exists(),'empty key created an authorization request'
                 with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
                     starts=list(pool.map(lambda _:run('connect'),range(5)))
                 assert sum(result['started'] for result in starts)==1,'concurrent Connect calls spawned multiple sessions'
@@ -126,10 +127,10 @@ def test(binary, provider):
                 time.sleep(.1);count=notifications();time.sleep(.3)
                 assert notifications()==count,'idle service emitted periodic screen refreshes'
                 assert 'poll' in Path(f'/proc/{service.pid}/wchan').read_text(),'supervisor must block on event descriptors'
-                old_request=(data/'oauth-wanted').read_text()
+                old_request=(authorization/'oauth-wanted').read_text()
                 for _ in range(3):
                     result=run('connect');assert not result['started'] and result['alreadyPending']
-                assert (data/'oauth-wanted').read_text()==old_request,'duplicate connect replaced the active request'
+                assert (authorization/'oauth-wanted').read_text()==old_request,'duplicate connect replaced the active request'
                 assert run('status')['authExpiresAt']==pending['authExpiresAt'],'duplicate connect renewed the QR window'
                 assert len((data/'login-pids').read_text().splitlines())==1
                 run('disconnect')
@@ -148,7 +149,7 @@ def test(binary, provider):
                     retired=until(lambda:phase(expected),decision+' event')
                     assert retired['authURL']==''
                     if provider=='netbird':assert retired['authCode']==''
-                    assert not (data/'oauth-output').exists(),'retired credentials remain on disk'
+                    assert not (authorization/'oauth-output').exists(),'retired credentials remain on disk'
                     assert run('connect')['started']
                     until(lambda:phase('pending'),'retry link')
                 with (data/'approval').open('w') as f:f.write('ok')
@@ -169,7 +170,7 @@ def test(binary, provider):
                     expired=until(lambda:phase('expired'),'one-shot local QR expiry',expected_window+2)
                     assert expired['authURL']=='' and expired['authExpiresAt']==0
                     if provider=='netbird':assert expired['authCode']==''
-                    assert not (data/'oauth-output').exists(),'expired QR credentials remain on disk'
+                    assert not (authorization/'oauth-output').exists(),'expired QR credentials remain on disk'
                     lastpid=int((data/'login-pids').read_text().splitlines()[-1])
                     stat=Path(f'/proc/{lastpid}/stat')
                     until(lambda:not stat.exists() or stat.read_text().split()[2]=='Z','expired login process termination',2)
@@ -184,7 +185,8 @@ def test(binary, provider):
                     service.send_signal(signal.SIGTERM)
                     service.wait(timeout=4)
                     assert service.returncode==0
-                    for socket_path in sockets.iterdir():socket_path.unlink()
+                    for socket_path in sockets.iterdir():
+                        if socket_path.is_socket():socket_path.unlink()
                     service=subprocess.Popen([str(binary),'--service'],env=env,stdout=log,stderr=log)
                     until(lambda:(data/'requests').read_text().count('stream')>request_count,'subscription after restart')
                 run('connect')
@@ -202,7 +204,7 @@ def test(binary, provider):
                 restart_service()
                 interrupted=phase('failed')
                 assert interrupted and interrupted['authURL']=='' and interrupted['authExpiresAt']==0
-                assert not (data/'oauth-output').exists(),'interrupted QR survived service restart'
+                assert not (authorization/'oauth-output').exists(),'interrupted QR survived service restart'
                 time.sleep(.1)
                 assert len((data/'login-pids').read_text().splitlines())==login_count,'service restart renewed an interrupted login'
                 assert run('connect')['started']
@@ -222,7 +224,7 @@ def test(binary, provider):
                 assert run('connect-key')['started']
                 until(lambda:(r if (r:=run('status')) and (r.get('daemonStatus')=='Connected' if provider=='netbird' else r.get('backendState')=='Running') else None),'key enrollment success')
                 until(lambda:phase('idle'),'key completion event')
-                secretfile=data/('setup-key' if provider=='netbird' else 'auth-key')
+                secretfile=authorization/('setup-key' if provider=='netbird' else 'auth-key')
                 assert secretfile.stat().st_mode & 0o777==0o600
                 args=json.loads((data/'key-arguments').read_text())
                 assert 'test-success' not in ' '.join(args),'secret leaked into command line'
@@ -236,12 +238,12 @@ def test(binary, provider):
                     until(lambda:len((data/'key-pids').read_text().splitlines())>count,'pending key attempt')
                     pending=until(lambda:phase('connecting'),'key connecting state')
                     assert pending['authURL']==''
-                    request=(data/'oauth-wanted').read_text()
+                    request=(authorization/'oauth-wanted').read_text()
                     assert request.startswith('key:')
                     for command in ['connect-key','connect']:
                         duplicate=run(command)
                         assert not duplicate['started'] and duplicate['alreadyPending']
-                    assert (data/'oauth-wanted').read_text()==request
+                    assert (authorization/'oauth-wanted').read_text()==request
                     child=int((data/'key-pids').read_text().splitlines()[-1])
                     run('disconnect')
                     childstat=Path(f'/proc/{child}/stat')

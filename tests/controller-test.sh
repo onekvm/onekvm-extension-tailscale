@@ -63,16 +63,16 @@ chmod 0755 "$test_root/bin/tailscale"
 
 connect_output=$(run_cli connect)
 printf '%s' "$connect_output" | grep -q '"started":true'
-grep -q . "$test_root/data/oauth-wanted"
+grep -q . "$test_root/sockets/oauth-wanted"
 
 
 
 : >"$test_root/sockets/tailscaled.sock"
 run_cli --health
-printf '%s\nstarting\n' "$(cat "$test_root/data/oauth-wanted")" >"$test_root/data/oauth-state"
+printf '%s\nstarting\n' "$(cat "$test_root/sockets/oauth-wanted")" >"$test_root/sockets/oauth-state"
 
 printf '%s\n' '{"BackendState":"NeedsLogin"}' >"$test_root/data/status-fixture"
-printf '%s\n' '{"AuthURL":"https://login.example/old"}' >"$test_root/data/oauth-output"
+printf '%s\n' '{"AuthURL":"https://login.example/old"}' >"$test_root/sockets/oauth-output"
 status_output=$(run_cli status)
 printf '%s' "$status_output" | grep -q '"loggedIn":false'
 printf '%s' "$status_output" | grep -Fq '"authURL":"https:\/\/login.example\/old"'
@@ -91,7 +91,7 @@ printf '%s\n' '{"BackendState":"Running","AuthURL":"https://login.example/stale"
 status_output=$(run_cli status)
 printf '%s' "$status_output" | grep -q '"loggedIn":true'
 printf '%s' "$status_output" | grep -q '"authURL":""'
-[ ! -e "$test_root/data/oauth-output" ]
+[ ! -e "$test_root/sockets/oauth-output" ]
 
 printf '%s\n' '{"BackendState":"NeedsLogin","AuthURL":"https://login.example/stale"}' >"$test_root/data/status-fixture"
 status_output=$(run_cli status)
@@ -104,7 +104,7 @@ printf '%s' "$status_output" | grep -q '"loggedIn":true'
 
 disconnect_output=$(run_cli disconnect)
 printf '%s' "$disconnect_output" | grep -q '"connected":false'
-[ ! -e "$test_root/data/oauth-wanted" ]
+[ ! -e "$test_root/sockets/oauth-wanted" ]
 grep -Fxq down "$test_root/data/control-arguments"
 
 ONEKVM_EXTENSION_CONFIG="$test_root/config" \
@@ -113,5 +113,5 @@ ONEKVM_EXTENSION_SOCKET="$test_root/sockets" \
 ONEKVM_TAILSCALE_CLI="$test_root/bin/tailscale" \
 ONEKVM_TAILSCALED="$test_root/bin/tailscaled" \
     "$test_root/bin/onekvm-tailscale-controller" --oauth
-[ ! -e "$test_root/data/oauth-output" ]
+[ ! -e "$test_root/sockets/oauth-output" ]
 ! grep -q '^--hostname=' "$test_root/data/up-arguments"
