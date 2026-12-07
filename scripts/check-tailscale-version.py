@@ -24,6 +24,7 @@ EXTENSION_DIR = ROOT / "oe-recipes/recipes-onekvm/tailscale"
 README = ROOT / "oe-recipes/README.md"
 UPSTREAM_REPO = "https://github.com/tailscale/tailscale.git"
 VERSION_RE = re.compile(r"^1\.\d+\.\d+$")
+DEPENDENCY_VERSION = r'^(RDEPENDS:\$\{PN\}[^\n]*\btailscale\s+\(>=\s*)(1\.\d+\.\d+)(-r[^)]+\))'
 
 
 def one_file(paths: list[Path], description: str) -> Path:
@@ -100,10 +101,7 @@ def current_state() -> dict[str, str | Path]:
     pv_match = re.search(r'(?m)^PV\s*=\s*"([^"]+)"\s*$', bbappend_text)
     rev_match = re.search(r'(?m)^SRCREV\s*=\s*"([0-9a-f]{40})"\s*$', bbappend_text)
     recipe_version = recipe.stem.rsplit("_", maxsplit=1)[-1]
-    dependency_match = re.search(
-        r'(?m)^RDEPENDS:\$\{PN\}.*\btailscale\s+\(>=\s*([^)]+)\)',
-        recipe_text,
-    )
+    dependency_match = re.search(DEPENDENCY_VERSION, recipe_text, re.MULTILINE)
     if not pv_match or not rev_match or not dependency_match:
         raise RuntimeError("could not parse the Tailscale version fields from the recipes")
 
@@ -112,7 +110,7 @@ def current_state() -> dict[str, str | Path]:
         "recipe": recipe,
         "version": pv_match.group(1),
         "recipe_version": recipe_version,
-        "dependency_version": dependency_match.group(1),
+        "dependency_version": dependency_match.group(2),
         "srcrev": rev_match.group(1),
     }
 
@@ -170,8 +168,8 @@ def update_files(state: dict[str, str | Path], version: str, commit: str) -> Non
     recipe_text = recipe.read_text()
     recipe_text = replace_once(
         recipe_text,
-        r'(RDEPENDS:\$\{PN\}.*\btailscale\s+\(>=\s*)[^)]+(\))',
-        rf"\g<1>{version}\g<2>",
+        DEPENDENCY_VERSION,
+        rf"\g<1>{version}\g<3>",
         "extension runtime dependency",
     )
     recipe.write_text(recipe_text)
