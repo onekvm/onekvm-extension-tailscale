@@ -50,8 +50,4 @@ jobs:
       mode: extension
       extension_id: tailscale
       recipes: onekvm-extension-tailscale tailscale
-      test_command: |
-        make CONF= ONEKVM_MACHINE=onekvm-qemux86-64 build image
-        make CONF= ONEKVM_MACHINE=onekvm-qemux86-64 build package onekvm-extension-tailscale tailscale onekvm-feed-metadata
-        ONEKVM_MACHINE=onekvm-qemux86-64 KAS_BUILD_DIR=/work/build-qemux86-64 \
-          scripts/kas.sh shell kas/x86_64.yml -c /sources/onekvm-extension-tailscale/tests/oe-x86-headscale-test.sh
+      test_command: ../onekvm-extension-tailscale/tests/oe-x86-headscale-test.sh

@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-. /repo/scripts/x86/qemu-lib.sh
+ONEKVM_DISTRO_DIR=${ONEKVM_DISTRO_DIR:-/repo}
+. "$ONEKVM_DISTRO_DIR/scripts/x86/qemu-lib.sh"
 
 MACHINE=${MACHINE:-onekvm-qemux86-64}
 BUILD_DIR=${KAS_BUILD_DIR:-/work/build-qemux86-64}
 DEPLOY_DIR=${DEPLOY_DIR_IMAGE:-$BUILD_DIR/tmp/deploy/images/$MACHINE}
 RESULTS_ROOT=${ONEKVM_TEST_RESULTS_DIR:-/work/test-results}
+DOWNLOADS_DIR=${ONEKVM_DOWNLOADS_DIR:-/work/downloads}
 HEADSCALE_PORT=${HEADSCALE_PORT:-18080}
 FEED_PORT=${FEED_PORT:-18081}
-FEED_UID='OneKVM Development Feed <dev-feed@onekvm.local>'
 
 image="$DEPLOY_DIR/onekvm-image-$MACHINE.rootfs.wic.qcow2"
 qemuboot="$DEPLOY_DIR/onekvm-image-$MACHINE.rootfs.qemuboot.conf"
@@ -100,8 +101,8 @@ prepare_headscale_binary() {
     local version=0.29.8
     local checksum=4f55dc066924bdc234a4b300c7330df4fbd89d42ba180176b6335d4a3c19759b
     local url="https://github.com/juanfont/headscale/releases/download/v${version}/headscale_${version}_linux_amd64"
-    mkdir -p /work/downloads
-    headscale_bin="/work/downloads/headscale-$version-linux-amd64"
+    mkdir -p "$DOWNLOADS_DIR"
+    headscale_bin="$DOWNLOADS_DIR/headscale-$version-linux-amd64"
     if ! printf '%s  %s\n' "$checksum" "$headscale_bin" | sha256sum --check --status 2>/dev/null; then
         download_tmp=$(mktemp "$headscale_bin.XXXXXX")
         curl -fLsS --retry 2 --max-time 120 -o "$download_tmp" "$url"
@@ -165,22 +166,22 @@ EOF
 }
 
 prepare_feed() {
-    local package ipk indexer valid_feed="$feeds_dir/valid"
+    local package ipk valid_feed="$feeds_dir/valid"
+    local -a ipk_roots
     mkdir -p "$valid_feed"
     for package in onekvm-feed-metadata onekvm-extension-tailscale tailscale; do
-        ipk=$(find "$BUILD_DIR/tmp/deploy/ipk" -mindepth 2 -maxdepth 2 \
+        ipk_roots=("$BUILD_DIR/tmp/deploy/ipk")
+        if [[ $package == onekvm-feed-metadata && -n ${ONEKVM_PREBUILT_IPK_DIR:-} ]]; then
+            ipk_roots+=("$ONEKVM_PREBUILT_IPK_DIR")
+        fi
+        ipk=$(find "${ipk_roots[@]}" -mindepth 2 -maxdepth 2 \
             \( -path '*/all/*' -o -path '*/x86_64*/*' \) -type f -name "${package}_*.ipk" \
             -printf '%T@\t%p\n' | sort -nr | sed -n '1s/^[^\t]*\t//p')
-        [[ -n $ipk ]] || fail "Missing x86 IPK for $package under $BUILD_DIR/tmp/deploy/ipk"
+        [[ -n $ipk ]] || fail "Missing x86 IPK for $package under ${ipk_roots[*]}"
         cp "$ipk" "$valid_feed/"
     done
-    indexer=$(find "$BUILD_DIR/tmp/work" -path '*/onekvm-image/*/recipe-sysroot-native/usr/bin/opkg-make-index' -print -quit)
-    [[ -x $indexer ]] || fail "Could not locate the image's native opkg-make-index"
-    "$indexer" --checksum sha256 -f -p "$valid_feed/Packages" "$valid_feed"
-    gzip -n -c "$valid_feed/Packages" >"$valid_feed/Packages.gz"
-    gpg --batch --yes --homedir /work/signing/gnupg --local-user "$FEED_UID" \
-        --pinentry-mode loopback --passphrase-file /work/signing/passphrase \
-        --armor --detach-sign --output "$valid_feed/Packages.asc" "$valid_feed/Packages"
+    make_opkg_index "$valid_feed"
+    sign_test_feed "$valid_feed"
 
     python3 -m http.server "$FEED_PORT" --bind 0.0.0.0 --directory "$feeds_dir" >"$results_dir/feed.log" 2>&1 &
     feed_pid=$!
@@ -272,14 +273,13 @@ passed
 
 begin first_boot
 start_vm
+install_test_feed_trust
 before_boot_id=$(guest 'cat /proc/sys/kernel/random/boot_id')
 printf 'boot_id=%s\n' "$before_boot_id" >>"$summary"
 passed
 
 begin signed_feed_install
-# The image trusts the development signing key and the standard x86 test
-# port. Register this test's URL for the current boot while retaining both
-# package signature and distribution metadata validation.
+# Register this test's URL as a distribution feed for the current boot.
 guest "set -eu
     grep -qx 'option check_signature 1' /etc/opkg/opkg.conf
     trusted_prefixes=/usr/share/onekvm/trusted-feed-prefixes
