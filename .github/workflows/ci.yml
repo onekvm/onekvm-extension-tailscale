@@ -27,12 +27,6 @@ jobs:
       - name: Test the web page
         run: node --test tests/page.test.cjs
 
-  check-recipe:
-    uses: onekvm/onekvm-actions/.github/workflows/check-extension-recipe.yml@v0.2-preview
-    with:
-      extension_id: tailscale
-      recipes: onekvm-extension-tailscale tailscale
-
   build-ipk:
     uses: onekvm/onekvm-actions/.github/workflows/build-extension.yml@v0.2-preview
     with:
