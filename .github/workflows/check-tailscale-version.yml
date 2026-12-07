@@ -46,7 +46,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Check out the extension
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Update the pinned release
         id: update
