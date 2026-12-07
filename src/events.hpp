@@ -55,8 +55,8 @@ class AuthorizationDeadline {
 class AuthorizationLock {
  public:
   int fd = -1;
-  explicit AuthorizationLock(const std::string &data) {
-    fd = ::open((data + "/oauth-request.lock").c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+  explicit AuthorizationLock(const std::string &directory) {
+    fd = ::open((directory + "/oauth-request.lock").c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
     if (fd >= 0 && flock(fd, LOCK_EX) != 0) { close(fd); fd = -1; }
   }
   ~AuthorizationLock() { if (fd >= 0) close(fd); }
@@ -73,13 +73,11 @@ class Watch {
  public:
   int files = -1, signals = -1;
   sigset_t previous{};
-  Watch(const std::string &data, const std::string &sockets) {
-    std::filesystem::create_directories(data);
+  explicit Watch(const std::string &sockets) {
     std::filesystem::create_directories(sockets);
     files = inotify_init1(IN_CLOEXEC | IN_NONBLOCK);
     constexpr auto mask = IN_CLOSE_WRITE | IN_MODIFY | IN_MOVED_TO | IN_DELETE | IN_CREATE;
-    if (files >= 0 && (inotify_add_watch(files, data.c_str(), mask) < 0 ||
-                      inotify_add_watch(files, sockets.c_str(), mask) < 0)) {
+    if (files >= 0 && inotify_add_watch(files, sockets.c_str(), mask) < 0) {
       close(files); files = -1;
     }
     sigset_t blocked;

@@ -15,8 +15,9 @@ Tailscale 1.104.5, with its own checked module and license includes. It retains
 the upstream package split: the extension depends on `tailscale`, while the
 separate `tailscaled` init-service package remains optional.
 The extension version and its minimum runtime dependency follow the pinned
-Tailscale version. The extension requires `tailscale >= 1.104.5`, so marketplace upgrades also
-upgrade an older client when the matching package is available in the feed.
+Tailscale version. The extension requires `tailscale >= 1.104.5-r0.onekvm1`.
+The OneKVM package revision identifies the client with scoped state writes
+and lets the marketplace upgrade older clients from the signed feed.
 
 `.github/workflows/check-tailscale-version.yml` checks the latest stable
 Tailscale release every day. When it changes, the workflow opens a pull

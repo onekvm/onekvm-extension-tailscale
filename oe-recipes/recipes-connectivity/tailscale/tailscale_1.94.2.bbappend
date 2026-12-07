@@ -3,10 +3,15 @@
 PV = "1.104.5"
 SRCREV = "73a48057aaf5f60e4f770b398e9b7af576b01dbe"
 
+FILESEXTRAPATHS:prepend := "${THISDIR}/files:"
 SRC_URI = "git://github.com/tailscale/tailscale.git;protocol=https;branch=release-branch/${MAJOR_MINOR};destsuffix=${GO_SRCURI_DESTSUFFIX} \
            file://default \
            file://tailscaled.init \
+           file://0001-Broker-OneKVM-state-file-writes.patch;patchdir=src/${GO_IMPORT} \
            "
+# Distinguish the broker-enabled client from older packages of the same
+# upstream release. The extension manager accepts the tailscale dependency.
+PKGR = "${PR}${EXTENDPRAUTO}.onekvm1"
 LICENSE = "BSD-3-Clause"
 LIC_FILES_CHKSUM = "file://src/${GO_IMPORT}/LICENSE;md5=cadeae10a8856ddfdb129866b75b33e3"
 require tailscale-go-mods.inc

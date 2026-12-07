@@ -295,7 +295,7 @@ std::string ObjectString(json_object *object, const char *name) {
 std::string OAuthOutputURL() {
   std::string output;
   std::string ignored;
-  if (!ReadFile(DataPath() + "/oauth-output", true, output, ignored))
+  if (!ReadFile(SocketPath() + "/oauth-output", true, output, ignored))
     return {};
   const std::string_view marker = "\"AuthURL\"";
   const std::size_t key = output.rfind(marker);
@@ -325,7 +325,7 @@ std::string OAuthOutputURL() {
 
 void WriteOAuthState(const std::string &token, const std::string &state,
                      std::int64_t expires_at, std::string_view deadline_url) {
-  const std::string path = DataPath() + "/oauth-state";
+  const std::string path = SocketPath() + "/oauth-state";
   const std::string temp = path + "." + std::to_string(getpid());
   {
     std::ofstream output(temp, std::ios::trunc);
@@ -340,7 +340,7 @@ AuthorizationState ReadAuthorization(bool connected) {
   if (connected) return {"idle", ""};
   const std::string token = ReadOAuthWanted();
   if (token.empty()) return {"idle", ""};
-  std::ifstream input(DataPath() + "/oauth-state");
+  std::ifstream input(SocketPath() + "/oauth-state");
   std::string owner, state;
   std::getline(input, owner);
   std::getline(input, state);
@@ -361,7 +361,7 @@ AuthorizationState ReadAuthorization(bool connected) {
 
 std::string OAuthFailure() {
   std::string output, ignored;
-  ReadFile(DataPath() + "/oauth-output", true, output, ignored);
+  ReadFile(SocketPath() + "/oauth-output", true, output, ignored);
   for (char &ch : output) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
   // `up --timeout` bounds this local sign-in session. It is not the
   // control server's URL lifetime (which is not exposed by LocalAPI).
@@ -385,7 +385,7 @@ void NotifyScreen() {
 
 void RemoveOAuthOutput() {
   std::error_code ignored;
-  std::filesystem::remove(DataPath() + "/oauth-output", ignored);
+  std::filesystem::remove(SocketPath() + "/oauth-output", ignored);
 }
 
 void PrintJSON(json_object *response) {
@@ -491,7 +491,7 @@ int RunDaemon(std::string &error);
 int Apply(std::string &error);
 int RunOAuth(std::string &error);
 
-std::string OAuthWantedPath() { return DataPath() + "/oauth-wanted"; }
+std::string OAuthWantedPath() { return SocketPath() + "/oauth-wanted"; }
 
 std::string ReadOAuthWanted() {
   std::string data;
@@ -549,12 +549,12 @@ int Connect(std::string &error, bool use_key = false) {
     }
   }
   std::error_code filesystem_error;
-  std::filesystem::create_directories(DataPath(), filesystem_error);
+  std::filesystem::create_directories(SocketPath(), filesystem_error);
   if (filesystem_error) {
-    error = "create data directory: " + filesystem_error.message();
+    error = "create authorization directory: " + filesystem_error.message();
     return 1;
   }
-  events::AuthorizationLock lock(DataPath());
+  events::AuthorizationLock lock(SocketPath());
   if (lock.fd < 0) { error = "lock authorization request"; return 1; }
   const auto authorization = ReadAuthorization(false);
   if (authorization.state == "starting" || authorization.state == "pending" || authorization.state == "connecting") {
@@ -585,7 +585,7 @@ int Connect(std::string &error, bool use_key = false) {
 
 int RunNamed(std::string_view command, const char *key, bool value,
              std::string &error) {
-  events::AuthorizationLock lock(DataPath());
+  events::AuthorizationLock lock(SocketPath());
   if (lock.fd < 0) { error = "lock authorization request"; return 1; }
   RemoveOAuthWanted();
   const std::string socket = SocketPath() + "/tailscaled.sock";
@@ -615,12 +615,12 @@ void StopChild(pid_t &pid) {
 
 int Service(std::string &error) {
   if (!RuntimeReady(error)) return 78; // EX_CONFIG: repair missing packages.
-  events::Watch watch(DataPath(), SocketPath());
+  events::Watch watch(SocketPath());
   events::AuthorizationDeadline deadline;
   if (!watch.valid() || deadline.fd < 0) { error = "create service event subscriptions"; return 1; }
   std::string oauth_token;
   {
-    events::AuthorizationLock lock(DataPath());
+    events::AuthorizationLock lock(SocketPath());
     if (lock.fd < 0) { error = "lock authorization recovery"; return 1; }
     oauth_token = ReadOAuthWanted();
     const auto previous = ReadAuthorization(false);
@@ -774,14 +774,13 @@ int Apply(std::string &error) {
   Settings settings;
   if (!LoadSettings(false, settings, error))
     return 1;
-  const std::string data = DataPath();
   const std::string socket = SocketPath() + "/tailscaled.sock";
   if (!WaitForSocket(socket, error))
     return 1;
   std::vector<std::string> arguments =
       UpArguments(settings, socket, "20s", false);
   if (!settings.auth_key.empty()) {
-    const std::string secret_path = data + "/auth-key";
+    const std::string secret_path = SocketPath() + "/auth-key";
     if (!WriteSecret(secret_path, settings.auth_key, error))
       return 1;
     arguments.push_back("--auth-key=file:" + secret_path);
@@ -809,18 +808,11 @@ int RunOAuth(std::string &error) {
   Settings settings;
   if (!LoadSettings(false, settings, error))
     return 1;
-  const std::string data = DataPath();
   const std::string socket = SocketPath() + "/tailscaled.sock";
   if (!WaitForSocket(socket, error))
     return 1;
-  std::error_code filesystem_error;
-  std::filesystem::create_directories(data, filesystem_error);
-  if (filesystem_error) {
-    error = "create data directory: " + filesystem_error.message();
-    return 1;
-  }
   const int output_fd =
-      open((data + "/oauth-output").c_str(),
+      open((SocketPath() + "/oauth-output").c_str(),
            O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
   if (output_fd < 0) {
     error = "open OAuth output: " + std::string(std::strerror(errno));
