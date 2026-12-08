@@ -48,3 +48,14 @@ jobs:
       extension_id: tailscale
       recipes: onekvm-extension-tailscale tailscale
       test_command: ../onekvm-extension-tailscale/tests/oe-x86-headscale-test.sh
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [unit-tests, build-ipk, oe-x86-headscale]
+    permissions:
+      contents: write
+      actions: read
+    uses: onekvm/onekvm-actions/.github/workflows/publish-extension-release.yml@v0.2-preview
+    with:
+      extension_id: tailscale
+      target_version: 0.2.0-preview
