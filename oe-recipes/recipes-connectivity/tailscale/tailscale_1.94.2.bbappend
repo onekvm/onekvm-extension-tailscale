@@ -1,7 +1,7 @@
 # Keep the pinned meta-networking provider and its service/package split.
 # Only the upstream source, dependency metadata and compiler are updated here.
-PV = "1.106.4"
-SRCREV = "495fc46e0376ace00c2c941cafd9d43a7be01e73"
+PV = "1.106.5"
+SRCREV = "9427c4b5d01e9f0374794cfa58dd3afd987f617a"
 
 FILESEXTRAPATHS:prepend := "${THISDIR}/files:"
 SRC_URI = "git://github.com/tailscale/tailscale.git;protocol=https;branch=release-branch/${MAJOR_MINOR};destsuffix=${GO_SRCURI_DESTSUFFIX} \
@@ -17,7 +17,7 @@ LIC_FILES_CHKSUM = "file://src/${GO_IMPORT}/LICENSE;md5=cadeae10a8856ddfdb129866
 require tailscale-go-mods.inc
 require tailscale-licenses.inc
 
-# Tailscale 1.106.4 requires Go 1.27.4. Opt out of onekvm-go-toolchain's
+# Tailscale 1.106.5 requires Go 1.27.4. Opt out of onekvm-go-toolchain's
 # distro-wide Go compiler so this recipe uses its private Go 1.27.4 native
 # toolchain, leaving the distribution's Go toolchain and other clients intact.
 ONEKVM_GO_OE_TOOLCHAIN = "1"
