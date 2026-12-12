@@ -27,11 +27,16 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          latest="$(gh api repos/tailscale/tailscale/releases/latest --jq '.tag_name' | sed 's/^v//')"
-          content="$(gh api "repos/${GITHUB_REPOSITORY}/contents/oe-recipes/recipes-connectivity/tailscale/tailscale_1.94.2.bbappend?ref=main" --jq '.content' | tr -d '\n' | base64 --decode)"
-          current="$(printf '%s\n' "$content" | sed -n 's/^PV = "\([^"]*\)"/\1/p')"
-          test -n "$current"
+          latest="$(gh api repos/tailscale/tailscale/releases/latest --jq '.tag_name | ltrimstr("v")')"
+          current="$(gh api "repos/${GITHUB_REPOSITORY}/contents/oe-recipes/recipes-connectivity/tailscale?ref=main" |
+            jq -er '
+              map(select(.type == "file" and (.name | startswith("tailscale_") and endswith(".bb"))) | .name)
+              | if length == 1 then .[0] | ltrimstr("tailscale_") | rtrimstr(".bb")
+                else error("Expected one Tailscale client recipe, found \(length)") end
+            ')"
           echo "Tailscale: $current -> $latest"
+          version_pattern='^1\.[0-9]+\.[0-9]+$'
+          [[ "$current" =~ $version_pattern && "$latest" =~ $version_pattern ]]
           echo "version=$latest" >> "$GITHUB_OUTPUT"
           if [[ "$current" == "$latest" ]]; then
             echo "update=false" >> "$GITHUB_OUTPUT"
@@ -47,6 +52,8 @@ jobs:
     steps:
       - name: Check out the extension
         uses: actions/checkout@v7
+        with:
+          ref: main
 
       - name: Update the pinned release
         id: update
@@ -67,6 +74,6 @@ jobs:
           body: |
             This pull request was opened by the daily Tailscale release check.
 
-            It updates the pinned Tailscale release, source revision, extension package version, and runtime dependency together.
+            It renames both recipes and updates the client source revision and minimum runtime dependency.
 
             Please run the normal OpenEmbedded update and package validation before merging. If the upstream release changed Go modules or license files, regenerate the checked metadata in `oe-recipes/recipes-connectivity/tailscale/` as part of this pull request.

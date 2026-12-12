@@ -19,7 +19,7 @@ from urllib.request import Request, urlopen
 
 
 ROOT = Path(__file__).resolve().parents[1]
-BBAPPEND_DIR = ROOT / "oe-recipes/recipes-connectivity/tailscale"
+CLIENT_DIR = ROOT / "oe-recipes/recipes-connectivity/tailscale"
 EXTENSION_DIR = ROOT / "oe-recipes/recipes-onekvm/tailscale"
 README = ROOT / "oe-recipes/README.md"
 UPSTREAM_REPO = "https://github.com/tailscale/tailscale.git"
@@ -85,30 +85,31 @@ def release_commit(version: str) -> str:
 
 
 def current_files() -> tuple[Path, Path]:
-    bbappend = one_file(sorted(BBAPPEND_DIR.glob("tailscale_*.bbappend")), "Tailscale bbappend")
+    client = one_file(sorted(CLIENT_DIR.glob("tailscale_*.bb")), "Tailscale client recipe")
     recipe = one_file(
         sorted(EXTENSION_DIR.glob("onekvm-extension-tailscale_*.bb")),
         "Tailscale extension recipe",
     )
-    return bbappend, recipe
+    return client, recipe
 
 
 def current_state() -> dict[str, str | Path]:
-    bbappend, recipe = current_files()
-    bbappend_text = bbappend.read_text()
+    client, recipe = current_files()
+    client_text = client.read_text()
     recipe_text = recipe.read_text()
 
-    pv_match = re.search(r'(?m)^PV\s*=\s*"([^"]+)"\s*$', bbappend_text)
-    rev_match = re.search(r'(?m)^SRCREV\s*=\s*"([0-9a-f]{40})"\s*$', bbappend_text)
+    if any(re.search(r"(?m)^PV\s*[:?+.]?=", text) for text in (client_text, recipe_text)):
+        raise RuntimeError("both recipes must derive PV from their filenames")
+    rev_match = re.search(r'(?m)^SRCREV\s*=\s*"([0-9a-f]{40})"\s*$', client_text)
     recipe_version = recipe.stem.rsplit("_", maxsplit=1)[-1]
     dependency_match = re.search(DEPENDENCY_VERSION, recipe_text, re.MULTILINE)
-    if not pv_match or not rev_match or not dependency_match:
+    if not rev_match or not dependency_match:
         raise RuntimeError("could not parse the Tailscale version fields from the recipes")
 
     return {
-        "bbappend": bbappend,
+        "client": client,
         "recipe": recipe,
-        "version": pv_match.group(1),
+        "version": client.stem.removeprefix("tailscale_"),
         "recipe_version": recipe_version,
         "dependency_version": dependency_match.group(2),
         "srcrev": rev_match.group(1),
@@ -147,23 +148,16 @@ def set_github_output(name: str, value: str) -> None:
 
 
 def update_files(state: dict[str, str | Path], version: str, commit: str) -> None:
-    bbappend = Path(state["bbappend"])
+    client = Path(state["client"])
     recipe = Path(state["recipe"])
-    bbappend_text = bbappend.read_text()
-    bbappend_text = replace_once(
-        bbappend_text,
-        r'^(PV\s*=\s*")[^"]+("\s*)$',
-        rf"\g<1>{version}\g<2>",
-        "Tailscale PV",
-    )
-    bbappend_text = replace_once(
-        bbappend_text,
+    client_text = client.read_text()
+    client_text = replace_once(
+        client_text,
         r'^(SRCREV\s*=\s*")[0-9a-f]{40}("\s*)$',
         rf"\g<1>{commit}\g<2>",
         "Tailscale SRCREV",
     )
-    bbappend_text = re.sub(r"Tailscale 1\.\d+\.\d+", f"Tailscale {version}", bbappend_text)
-    bbappend.write_text(bbappend_text)
+    client_text = re.sub(r"Tailscale 1\.\d+\.\d+", f"Tailscale {version}", client_text)
 
     recipe_text = recipe.read_text()
     recipe_text = replace_once(
@@ -172,13 +166,13 @@ def update_files(state: dict[str, str | Path], version: str, commit: str) -> Non
         rf"\g<1>{version}\g<3>",
         "extension runtime dependency",
     )
-    recipe.write_text(recipe_text)
-
-    destination = recipe.with_name(f"onekvm-extension-tailscale_{version}.bb")
-    if destination != recipe:
-        if destination.exists():
-            raise RuntimeError(f"cannot rename recipe; destination exists: {destination}")
-        recipe.rename(destination)
+    for path, text, name in (
+        (client, client_text, f"tailscale_{version}.bb"),
+        (recipe, recipe_text, f"onekvm-extension-tailscale_{version}.bb"),
+    ):
+        path.write_text(text)
+        if path.name != name:
+            path.rename(path.with_name(name))
 
     readme_text = README.read_text()
     readme_text = re.sub(r"Tailscale 1\.\d+\.\d+", f"Tailscale {version}", readme_text)
@@ -198,6 +192,8 @@ def main() -> int:
     latest = release_version()
     validate_version(latest, "latest Tailscale release")
     commit = release_commit(latest)
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise RuntimeError("invalid Tailscale source revision")
     state = current_state()
     for field in ("version", "recipe_version", "dependency_version"):
         validate_version(str(state[field]), field)

@@ -63,9 +63,9 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-The upstream Tailscale binaries are supplied by the `tailscale` recipe in
-`meta-networking`. The controller uses `/usr/bin/tailscale` and
-`/usr/sbin/tailscaled`; tests can override them with `ONEKVM_TAILSCALE_CLI`
+The [local client recipe](oe-recipes/recipes-connectivity/tailscale/) builds
+the upstream Tailscale binaries. The controller uses `/usr/bin/tailscale` and
+`/usr/sbin/tailscaled`. Tests can override them with `ONEKVM_TAILSCALE_CLI`
 and `ONEKVM_TAILSCALED`.
 
 ## License

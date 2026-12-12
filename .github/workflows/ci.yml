@@ -18,6 +18,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+      - name: Test recipe updates
+        run: python3 -m unittest discover -s tests
       - name: Install build dependencies
         run: |
           sudo apt-get update

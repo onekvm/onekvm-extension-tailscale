@@ -3,6 +3,7 @@
 /cmake-build-*/
 /onekvm-tailscale-controller
 /compile_commands.json
+__pycache__/
 
 # Rendered/package output
 /manifest.json

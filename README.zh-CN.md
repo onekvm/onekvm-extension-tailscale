@@ -59,8 +59,8 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-上游 Tailscale 二进制文件由 `meta-networking` 的 `tailscale` 配方提供。控制器使用
-`/usr/bin/tailscale` 和 `/usr/sbin/tailscaled`；测试时可分别用
+[本仓库的客户端配方](oe-recipes/recipes-connectivity/tailscale/) 构建上游 Tailscale 二进制文件。控制器使用
+`/usr/bin/tailscale` 和 `/usr/sbin/tailscaled`。测试时可分别用
 `ONEKVM_TAILSCALE_CLI` 和 `ONEKVM_TAILSCALED` 覆盖。
 
 ## 许可证
