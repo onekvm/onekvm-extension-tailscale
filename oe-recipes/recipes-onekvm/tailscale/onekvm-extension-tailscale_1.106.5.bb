@@ -23,7 +23,7 @@ EXTRA_OECMAKE += " \
     -DONEKVM_EXTENSION_ARCH=${TARGET_ARCH} \
 "
 
-# meta-networking's tailscale package owns both /usr/bin/tailscale and
+# The local tailscale package owns both /usr/bin/tailscale and
 # /usr/sbin/tailscaled. Deliberately do not depend on its tailscaled service
 # package: the extension host owns the daemon lifecycle and state directory.
 RDEPENDS:${PN} += "tailscale (>= 1.106.5-r0.onekvm1) onekvm-kernel-module-tun onekvm-extension-dedicated-account"

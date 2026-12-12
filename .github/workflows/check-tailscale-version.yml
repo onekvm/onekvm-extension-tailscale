@@ -28,15 +28,12 @@ jobs:
         run: |
           set -euo pipefail
           latest="$(gh api repos/tailscale/tailscale/releases/latest --jq '.tag_name | ltrimstr("v")')"
-          contents="repos/${GITHUB_REPOSITORY}/contents"
-          # The filename follows meta-networking's base recipe. PV tracks the client release.
-          append="$(gh api "$contents/oe-recipes/recipes-connectivity/tailscale?ref=main" |
+          current="$(gh api "repos/${GITHUB_REPOSITORY}/contents/oe-recipes/recipes-connectivity/tailscale?ref=main" |
             jq -er '
-              map(select(.type == "file" and (.name | startswith("tailscale_") and endswith(".bbappend"))) | .path)
-              | if length == 1 then .[0] else error("Expected one Tailscale bbappend, found \(length)") end
+              map(select(.type == "file" and (.name | startswith("tailscale_") and endswith(".bb"))) | .name)
+              | if length == 1 then .[0] | ltrimstr("tailscale_") | rtrimstr(".bb")
+                else error("Expected one Tailscale client recipe, found \(length)") end
             ')"
-          current="$(gh api -H 'Accept: application/vnd.github.raw+json' "$contents/$append?ref=main" |
-            sed -n 's/^PV[[:space:]]*=[[:space:]]*"\([^"]*\)".*$/\1/p')"
           echo "Tailscale: $current -> $latest"
           version_pattern='^1\.[0-9]+\.[0-9]+$'
           [[ "$current" =~ $version_pattern && "$latest" =~ $version_pattern ]]
@@ -55,6 +52,8 @@ jobs:
     steps:
       - name: Check out the extension
         uses: actions/checkout@v7
+        with:
+          ref: main
 
       - name: Update the pinned release
         id: update
@@ -75,6 +74,6 @@ jobs:
           body: |
             This pull request was opened by the daily Tailscale release check.
 
-            It updates the pinned Tailscale release, source revision, extension package version, and runtime dependency together.
+            It renames both recipes and updates the client source revision and minimum runtime dependency.
 
             Please run the normal OpenEmbedded update and package validation before merging. If the upstream release changed Go modules or license files, regenerate the checked metadata in `oe-recipes/recipes-connectivity/tailscale/` as part of this pull request.
