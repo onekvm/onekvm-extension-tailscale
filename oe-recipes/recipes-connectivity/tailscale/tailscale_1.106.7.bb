@@ -15,7 +15,7 @@ SRC_URI = "git://github.com/tailscale/tailscale.git;protocol=https;branch=releas
            file://tailscaled.init \
            file://0001-Broker-OneKVM-state-file-writes.patch;patchdir=src/${GO_IMPORT} \
            "
-SRCREV = "9427c4b5d01e9f0374794cfa58dd3afd987f617a"
+SRCREV = "d2641f8fb86254fe12d145ff57e6846603ef0257"
 SRCREV_SHORT = "${@d.getVar('SRCREV')[:8]}"
 require tailscale-go-mods.inc
 
@@ -31,7 +31,7 @@ inherit go-mod go-mod-update-modules \
     ${@bb.utils.contains('DISTRO_FEATURES', 'sysvinit', 'update-rc.d', '', d)} \
     ${@bb.utils.contains('DISTRO_FEATURES', 'systemd', 'systemd', '', d)}
 
-# Tailscale 1.106.5 requires Go 1.27.4. Opt out of onekvm-go-toolchain's
+# Tailscale 1.106.7 requires Go 1.27.4. Opt out of onekvm-go-toolchain's
 # distro-wide Go compiler so this recipe uses its private Go 1.27.4 native
 # toolchain, leaving the distribution's Go toolchain and other clients intact.
 ONEKVM_GO_OE_TOOLCHAIN = "1"
