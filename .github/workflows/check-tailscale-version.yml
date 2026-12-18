@@ -6,8 +6,8 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
+  pull-requests: read
 
 concurrency:
   group: tailscale-version-update
@@ -40,32 +40,71 @@ jobs:
           echo "version=$latest" >> "$GITHUB_OUTPUT"
           if [[ "$current" == "$latest" ]]; then
             echo "update=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          open_pr="$(gh pr list --repo "$GITHUB_REPOSITORY" --head automation/tailscale-version --state open --json number --jq '.[].number')"
+          if [[ -n "$open_pr" ]]; then
+            echo "An update PR is already open. Preserving its review changes."
+            echo "update=false" >> "$GITHUB_OUTPUT"
           else
             echo "update=true" >> "$GITHUB_OUTPUT"
           fi
 
   update:
+    permissions:
+      contents: write
+      pull-requests: write
     needs: check
     if: needs.check.outputs.update == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 60
     steps:
       - name: Check out the extension
         uses: actions/checkout@v7
         with:
           ref: main
+          path: workspace/onekvm-extension-tailscale
+          persist-credentials: false
 
       - name: Update the pinned release
-        id: update
+        working-directory: workspace/onekvm-extension-tailscale
         env:
-          GITHUB_TOKEN: ${{ github.token }}
           TAILSCALE_VERSION: ${{ needs.check.outputs.version }}
         run: python3 scripts/check-tailscale-version.py --update
+
+      - name: Check out the OpenEmbedded configuration
+        uses: actions/checkout@v7
+        with:
+          repository: onekvm/onekvm-distro
+          ref: main
+          path: workspace/onekvm-distro
+          persist-credentials: false
+
+      - name: Refresh Go modules and license checksums
+        working-directory: workspace/onekvm-distro
+        env:
+          ONEKVM_DEBUG_WORKTREES: onekvm-extension-tailscale
+          ONEKVM_COMPONENT_TARGETS: tailscale
+          ONEKVM_MACHINE: onekvm-qemux86-64
+          ONEKVM_DISABLE_PRIVATE_LAYER: "1"
+          ONEKVM_DISABLE_DEV_REPOS: "1"
+          ONEKVM_SEED_GIT_MIRRORS: "0"
+        run: |
+          set -euo pipefail
+          config=$(make ONEKVM_MACHINE="$ONEKVM_MACHINE" config show)
+          KAS_BUILD_DIR=$(sed -n 's/^KAS_BUILD_DIR=//p' <<<"$config")
+          kas_config=$(sed -n 's/^KAS_CONFIG=//p' <<<"$config")
+          test -n "$KAS_BUILD_DIR"
+          test -n "$kas_config"
+          export KAS_BUILD_DIR
+          scripts/kas.sh shell "$kas_config" -c 'bitbake -c update_modules tailscale'
 
       - name: Open a pull request for a new release
         uses: peter-evans/create-pull-request@v7
         with:
           token: ${{ github.token }}
+          path: workspace/onekvm-extension-tailscale
+          add-paths: oe-recipes
           base: main
           branch: automation/tailscale-version
           delete-branch: true
@@ -76,4 +115,4 @@ jobs:
 
             It renames both recipes and updates the client source revision and minimum runtime dependency.
 
-            Please run the normal OpenEmbedded update and package validation before merging. If the upstream release changed Go modules or license files, regenerate the checked metadata in `oe-recipes/recipes-connectivity/tailscale/` as part of this pull request.
+            Review the generated Go module and license changes and verify the package builds before merging.

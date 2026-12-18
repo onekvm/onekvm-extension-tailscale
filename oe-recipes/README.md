@@ -15,21 +15,22 @@ to the same fixed component commit that supplies this layer. OneKVM release
 builds derive that value from the distro component lock instead of storing a
 self-referential commit in this recipe.
 
-Tailscale 1.106.5 uses the checked Go module and license includes alongside
+Tailscale 1.106.7 uses the checked Go module and license includes alongside
 the recipe. The `tailscale` package contains both executables. The separate
 `tailscaled` init-service package remains optional.
 The extension version and its minimum runtime dependency follow the pinned
-Tailscale version. The extension requires `tailscale >= 1.106.5-r0.onekvm1`.
+Tailscale version. The extension requires `tailscale >= 1.106.7-r0.onekvm1`.
 The OneKVM package revision identifies the client with scoped state writes
 and lets the marketplace upgrade older clients from the signed feed.
 
 `.github/workflows/check-tailscale-version.yml` checks the latest stable
 Tailscale release every day. When it changes, the workflow opens a pull
 request that renames both recipes and updates the pinned source revision
-and runtime dependency. Review the generated Go module and license
-metadata before merging.
+and runtime dependency. It runs the OE `update_modules` task to refresh the
+Go module and license metadata. The daily check leaves open update PRs
+untouched. Review the generated changes before merging.
 
-Tailscale 1.106.5 requires Go 1.27.4. The recipe uses the private
+Tailscale 1.106.7 requires Go 1.27.4. The recipe uses the private
 `onekvm-tailscale-go-native` 1.27.4 compiler and builds without cgo; the distro's
 Go 1.26 provider remains available to other recipes. The compiler reuses
 OE-Core's native Go installation recipe and is not a target runtime dependency.
