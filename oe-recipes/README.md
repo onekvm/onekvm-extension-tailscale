@@ -26,8 +26,9 @@ and lets the marketplace upgrade older clients from the signed feed.
 `.github/workflows/check-tailscale-version.yml` checks the latest stable
 Tailscale release every day. When it changes, the workflow opens a pull
 request that renames both recipes and updates the pinned source revision
-and runtime dependency. Review the generated Go module and license
-metadata before merging.
+and runtime dependency. It runs the OE `update_modules` task to refresh the
+Go module and license metadata. The daily check leaves open update PRs
+untouched. Review the generated changes before merging.
 
 Tailscale 1.106.7 requires Go 1.27.4. The recipe uses the private
 `onekvm-tailscale-go-native` 1.27.4 compiler and builds without cgo; the distro's
