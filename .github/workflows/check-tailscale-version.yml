@@ -113,6 +113,8 @@ jobs:
           body: |
             This pull request was opened by the daily Tailscale release check.
 
+            The upstream release notes are https://github.com/tailscale/tailscale/releases/tag/v${{ needs.check.outputs.version }}.
+
             It renames both recipes and updates the client source revision and minimum runtime dependency.
 
             Review the generated Go module and license changes and verify the package builds before merging.
